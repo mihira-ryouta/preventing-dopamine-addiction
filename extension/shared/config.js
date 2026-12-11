@@ -19,10 +19,15 @@ const DOPA_CONFIG = {
     { afterSec: 15 * 60, filter: "saturate(0) blur(1.5px) contrast(0.8)" }
   ],
 
+  // 解除の儀式をしたあと、劣化を止めておく時間（分）
+  // ※ 解除中も視聴秒数は数え続ける。解除が終わると、その分進んだ段階に戻る
+  unlockMinutes: 3,
+
   // chrome.storage のキー
   storageKeys: {
     settings: "dopa:settings",
-    usage: "dopa:usage"
+    usage: "dopa:usage",
+    unlockUntil: "dopa:unlockUntil" // 解除が終わる時刻（ミリ秒のタイムスタンプ）
   }
 };
 
