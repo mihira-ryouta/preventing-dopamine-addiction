@@ -1,13 +1,14 @@
 // ポップアップ
 // 役割：今日の視聴時間・劣化レベル・サイト別の内訳の表示、監視するサイトの ON/OFF。
 //
-// ===== 機能5-B：サイト別の内訳と、監視するサイトの ON/OFF =====
-// ゴール：ポップアップに targets のサイトが一覧で並び、それぞれ今日の視聴時間が出ること。
-//         チェックを外したサイトは監視されなくなること（そのサイトでは数えず、劣化もしない）。
-//         ポップアップを閉じて開き直しても、チェックの状態が残っていること。
+// ===== 機能6-A：デモモードとリセットボタン =====
+// ゴール：「デモモード」にチェックを入れると、劣化が demoSpeed 倍速で進むこと（設定は保存される）。
+//         「今日のデータをリセット」を押すと、視聴データと解除状態が消えて 0 に戻ること。
+//         発表のデモを、何度でも最初からやり直せるようにするための機能。
 (async () => {
   // 機能5-B で targets も使うので取り出しを追加した
-  const { targets, levels, storageKeys } = globalThis.DOPA_CONFIG;
+  // 機能6-A で demoSpeed も使うので取り出しを追加した
+  const { targets, levels, demoSpeed, storageKeys } = globalThis.DOPA_CONFIG;
 
   // 秒数を "12分 34秒" の形の文字列にする
   // 例：754 秒 → 12分 34秒
@@ -70,6 +71,28 @@
     siteList.append(li);
   });
 
+  // ---------- ここから機能6-A：デモ用 ----------
+
+  // デモモードのチェックボックス（完成済み）
+  const demoCheckbox = document.getElementById("demo-mode");
+  document.getElementById("demo-speed").textContent = demoSpeed;
+  demoCheckbox.checked = settings.demoMode;
+
+  demoCheckbox.addEventListener("change", async () => {
+    // ヒント：チェックボックスの今の状態（true / false）を、そのまま設定の demoMode に入れる
+    settings.demoMode = demoCheckbox.checked;
+    await saveSettings();
+  });
+
+  // リセットボタン
+  document.getElementById("reset").addEventListener("click", async () => {
+    // ヒント：chrome.storage.local から「視聴データ」と「解除が終わる時刻」の2つのキーを消す。
+    //         消すメソッドは remove。複数のキーは配列でまとめて渡せる（Service Worker の Console で使ったコマンドと同じ）
+    //         キーは storageKeys の中にある
+    await chrome.storage.local.remove([storageKeys.usage, storageKeys.unlockUntil]);
+    // 消すと storage.onChanged が呼ばれ、newValue が undefined になる → normalize で 0 からの表示になる
+  });
+
   // ---------- 表示の更新 ----------
 
   // 最後に storage から受け取った視聴データ（1秒ごとの再表示で使う）
@@ -83,7 +106,8 @@
     const usage = DopaUsage.normalize(rawUsage, now);
 
     // 劣化レベルは「今この瞬間の」劣化ポイント（回復込み）で決める
-    const fatigue = DopaUsage.recover(usage, now).fatigueSec;
+    // デモモードなら回復も速いので、倍率を渡す（機能6-A）
+    const fatigue = DopaUsage.recover(usage, now, DopaUsage.speedFor(settings)).fatigueSec;
 
     const index = DopaUsage.levelIndexFor(fatigue);
     const maxLevel = levels.length - 1;

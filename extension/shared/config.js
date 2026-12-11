@@ -27,6 +27,11 @@ const DOPA_CONFIG = {
   // 0.5 なら「離れた 2 秒で 1 ポイント回復」= 見た時間の 2 倍休めば元に戻る
   recoveryRate: 0.5,
 
+  // デモモードの速さ（機能6-A）。劣化・回復・解除時間がこの倍率で速く進む
+  // 30 なら：5分 → 10秒、15分 → 30秒、解除3分 → 6秒
+  // ※ 今日の合計視聴時間（totalSec / bySite）は本物の秒数のまま
+  demoSpeed: 30,
+
   // chrome.storage のキー
   storageKeys: {
     settings: "dopa:settings",

@@ -1,9 +1,10 @@
 // 対象ページに注入されるスクリプト
 // 役割：視聴時間の計測、劣化レベルに応じた CSS filter の適用、一時解除。
 //
-// ===== 機能5-B：ポップアップで OFF にしたサイトは監視しない =====
-// ゴール：ポップアップでチェックを外したサイトでは、秒数を数えず、劣化もしないこと。
-//         チェックを戻すと、すぐ（1秒以内に）監視が再開すること。
+// ===== 機能6-A：デモモード =====
+// ゴール：ポップアップでデモモードを ON にすると、劣化・回復・解除時間が demoSpeed 倍で進むこと。
+//         （30 倍なら 10 秒で 1 段階劣化し、解除は 6 秒で終わる）
+//         今日の合計視聴時間（totalSec / bySite）は本物の秒数のまま増えること。
 //
 // 保存する形は shared/usage.js の normalize / normalizeSettings のコメントを参照
 (() => {
@@ -62,10 +63,13 @@
   };
 
   // 「今から UNLOCK_MS 後まで」を解除期間として保存する
+  // 機能6-A：デモモードでは、解除時間も speed 倍で短くなる（3分 → 6秒）
   const unlock = async () => {
-    const until = Date.now() + UNLOCK_MS;
+    const speed = DopaUsage.speedFor(await loadSettings());
+    // ヒント：解除時間を speed 倍「短く」したい。UNLOCK_MS をどうすればいい？
+    const until = Date.now() + UNLOCK_MS / speed;
     await chrome.storage.local.set({ [storageKeys.unlockUntil]: until });
-    console.debug(`[Dopa Guard] ${unlockMinutes} 分間 解除します`);
+    console.debug(`[Dopa Guard] ${(UNLOCK_MS / speed / 1000).toFixed(0)} 秒間 解除します`);
   };
 
   // 今が解除期間中かどうか
@@ -155,14 +159,20 @@
     // 「今」の時刻を1回だけ取っておく（途中で時刻がずれないように）
     const now = Date.now();
 
-    // 離れていた時間ぶん回復させる
-    // recover は { fatigueSec: 回復後の劣化ポイント, recovered: 回復した量 } を返す
-    const { fatigueSec, recovered } = DopaUsage.recover(usage, now);
+    // ---------- ここから機能6-A ----------
+
+    // 今の速さの倍率（ふつうは 1、デモモードなら demoSpeed）
+    const speed = DopaUsage.speedFor(settings);
+
+    // 離れていた時間ぶん回復させる（デモモードなら回復も speed 倍速い）
+    // ヒント：recover の 3 つ目の引数に倍率を渡す
+    const { fatigueSec, recovered } = DopaUsage.recover(usage, now, speed);
     usage.fatigueSec = fatigueSec;
 
     // 今見ている 1 秒分を足す
-    usage.totalSec += 1; // 今日の全サイト合計（減らない）
-    usage.fatigueSec += 1; // 劣化ポイント（全サイト共通）
+    usage.totalSec += 1; // 今日の全サイト合計（本物の秒数。デモでも 1 ずつ）
+    // ヒント：劣化ポイントは、デモモードなら 1 秒で speed ポイント増やしたい
+    usage.fatigueSec += 1 * speed;
 
     // サイトごとの秒数を 1 増やす
     // bySite は { "youtube-shorts": 1000, "tiktok": 234 } のような形。キーは target.id

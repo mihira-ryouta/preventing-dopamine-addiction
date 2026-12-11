@@ -73,3 +73,28 @@ h1 {
   color: #777;
   font-variant-numeric: tabular-nums;
 }
+
+/* ===== デモ用（機能6-A） ===== */
+.demo-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.reset {
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.reset:hover {
+  background: #f3f3f3;
+}
