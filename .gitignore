@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Chrome extension ---
+.DS_Store
+node_modules/
+*.zip
+*.crx
+*.pem

@@ -1,0 +1,29 @@
+// 拡張機能全体で共有する設定値。
+// content script・popup からは <script> / manifest の js 配列で読み込み、
+// service worker からは importScripts で読み込む（ES modules を使わない構成）。
+const DOPA_CONFIG = {
+  // 監視対象（URL がこれらの正規表現に一致するときだけ計測・劣化させる）
+  targets: [
+    { id: "youtube-shorts", label: "YouTube Shorts", pattern: "^https://www\\.youtube\\.com/shorts/" },
+    { id: "tiktok", label: "TikTok", pattern: "^https://www\\.tiktok\\.com/" },
+    { id: "x", label: "X", pattern: "^https://x\\.com/" },
+    { id: "instagram", label: "Instagram", pattern: "^https://www\\.instagram\\.com/" }
+  ],
+
+  // 劣化の段階（連続視聴の秒数 → 適用する CSS filter）
+  // 揺れ・点滅は使わない方針（企画書 3章）
+  levels: [
+    { afterSec: 0, filter: "none" },
+    { afterSec: 5 * 60, filter: "saturate(0.6)" },
+    { afterSec: 10 * 60, filter: "saturate(0.3) blur(0.5px)" },
+    { afterSec: 15 * 60, filter: "saturate(0) blur(1.5px) contrast(0.8)" }
+  ],
+
+  // chrome.storage のキー
+  storageKeys: {
+    settings: "dopa:settings",
+    usage: "dopa:usage"
+  }
+};
+
+globalThis.DOPA_CONFIG = DOPA_CONFIG;
