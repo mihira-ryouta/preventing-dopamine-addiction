@@ -1,11 +1,48 @@
 body {
-  width: 260px;
+  width: 240px;
   margin: 0;
   padding: 16px;
   font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif;
+  color: #222;
+  background: #fafafa;
 }
 
 h1 {
-  margin: 0 0 8px;
+  margin: 0 0 12px;
   font-size: 16px;
+}
+
+.card {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.card p {
+  margin: 0;
+}
+
+.label {
+  font-size: 12px;
+  color: #777;
+}
+
+.value {
+  margin-top: 4px;
+  font-size: 24px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums; /* 数字の幅をそろえ、増えてもガタつかないようにする */
+}
+
+.bar {
+  margin-top: 4px;
+  font-size: 20px;
+  letter-spacing: 2px;
+}
+
+.sub {
+  font-size: 12px;
+  color: #777;
 }
