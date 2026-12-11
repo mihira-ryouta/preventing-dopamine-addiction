@@ -56,9 +56,20 @@
   // 要素が欲しいときは levels[levelIndexFor(sec)] で取り出せる
   const levelIndexFor = (sec) => levels.findLastIndex((level) => level.afterSec <= sec);
 
-  // 上の4つの関数を DopaUsage という名前で公開する
+  // 設定（storageKeys.settings）を最新の形に整える（機能5-B で追加）
+  //   {
+  //     enabled: true,                 // 拡張機能全体の ON/OFF（今は使っていない）
+  //     disabledSiteIds: ["x"]         // 監視しないサイトの id の一覧
+  //   }
+  // 保存がない・古い形（disabledSiteIds がない）でも、空の一覧として扱う
+  const normalizeSettings = (settings) => ({
+    enabled: settings?.enabled ?? true,
+    disabledSiteIds: settings?.disabledSiteIds ?? []
+  });
+
+  // 上の関数を DopaUsage という名前で公開する
   // 使う側では DopaUsage.today() や DopaUsage.recover(usage, now) のように呼ぶ
   // ヒント：today, normalize, recover, levelIndexFor の4つをプロパティに持つオブジェクトを作る。
   //         「プロパティ名」と「入れたい変数名」が同じときは、{ today: today } を { today } と省略して書ける
-  globalThis.DopaUsage = { today, normalize, recover, levelIndexFor };
+  globalThis.DopaUsage = { today, normalize, recover, levelIndexFor, normalizeSettings };
 })();

@@ -1,25 +1,33 @@
 // 対象ページに注入されるスクリプト
 // 役割：視聴時間の計測、劣化レベルに応じた CSS filter の適用、一時解除。
 //
-// ===== 機能5-A：TikTok・X・Instagram でも計測して劣化させる =====
-// ゴール：config.js の targets に書いたサイトなら、どこでも視聴秒数が数えられ、劣化すること。
-//         劣化ポイントは全サイト共通（Shorts で疲れたら、TikTok に逃げても同じだけ劣化している）。
-//         サイトごとの秒数も bySite に記録されること。
+// ===== 機能5-B：ポップアップで OFF にしたサイトは監視しない =====
+// ゴール：ポップアップでチェックを外したサイトでは、秒数を数えず、劣化もしないこと。
+//         チェックを戻すと、すぐ（1秒以内に）監視が再開すること。
 //
-// 保存する形は shared/usage.js の normalize のコメントを参照（機能5で totalSec / bySite に変更）
+// 保存する形は shared/usage.js の normalize / normalizeSettings のコメントを参照
 (() => {
   const { targets, levels, unlockMinutes, storageKeys } = globalThis.DOPA_CONFIG;
 
   // 1秒（ミリ秒で書く）
   const TICK_MS = 1000;
 
-  // ---------- ここから機能5-A ----------
+  // 設定を読み出す（毎回読むので、ポップアップで切り替えるとすぐ反映される）（完成済み）
+  const loadSettings = async () => {
+    const data = await chrome.storage.local.get(storageKeys.settings);
+    return DopaUsage.normalizeSettings(data[storageKeys.settings]);
+  };
 
-  // 今のページが当てはまる監視対象（targets の要素）を返す。どれにも当てはまらなければ undefined
-  // 例：https://www.tiktok.com/@xxx を開いていれば { id: "tiktok", label: "TikTok", ... }
-  // ヒント：ステップ1で shortsTarget を探したときと同じ配列メソッド。
-  //         ただし条件は「id が〇〇」ではなく「その要素の pattern が今の URL に一致する」（ステップ1の isShorts の中身）
-  const currentTarget = () => targets.find((target) => new RegExp(target.pattern).test(location.href));
+  // ---------- ここから機能5-B ----------
+
+  // 今のページが当てはまる「監視中の」対象（targets の要素）を返す。なければ undefined
+  // 5-A の条件（URL が pattern に一致する）に、
+  // 「そのサイトが監視しない一覧（settings.disabledSiteIds）に入っていない」という条件を足す
+  // ヒント：2つの条件を「かつ」でつなぐ。popup.js の ① と同じメソッドが使える
+  const currentTarget = (settings) =>
+    targets.find(
+      (target) => !settings.disabledSiteIds.includes(target.id) && new RegExp(target.pattern).test(location.href)
+    );
 
   // タブが画面に表示されているかどうか
   const isVisible = () => document.visibilityState === "visible";
@@ -126,7 +134,8 @@
   // 1秒ごとに呼ばれる関数
   const tick = async () => {
     // 今のページの監視対象（当てはまらなければ undefined）
-    const target = currentTarget();
+    const settings = await loadSettings();
+    const target = currentTarget(settings);
 
     // ヒント：監視対象のページでなければ（target が見つからなければ）
     if (!target) {
