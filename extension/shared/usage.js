@@ -16,13 +16,28 @@
   // storage から読み出した視聴データを「今日の、最新の形のデータ」に整える（content.js の loadUsage から移動）
   //   - 保存がない、または今日のデータでない → 0 から作り直す
   //   - 機能4より前の形のデータ → fatigueSec / lastSeenAt を補う
+  //   - 機能5より前の形のデータ → shortsSec を totalSec / bySite に移しかえる
+  //
+  // 機能5からの保存の形：
+  //   {
+  //     date: "2026-12-12",
+  //     totalSec: 1234,                                  // 今日の全サイト合計（減らない）
+  //     bySite: { "youtube-shorts": 1000, "tiktok": 234 }, // サイトごとの今日の秒数
+  //     fatigueSec: 420.5,                               // 劣化ポイント（全サイト共通）
+  //     lastSeenAt: 1765500000000                        // 最後に数えた時刻
+  //   }
   const normalize = (usage, now) => {
     if (!usage || usage.date !== today()) {
-      return { date: today(), shortsSec: 0, fatigueSec: 0, lastSeenAt: now };
+      return { date: today(), totalSec: 0, bySite: {}, fatigueSec: 0, lastSeenAt: now };
     }
+    // 古い形には shortsSec しかない（その頃は Shorts だけを数えていた）
+    const oldShortsSec = usage.shortsSec ?? 0;
+    const { shortsSec, ...rest } = usage; // shortsSec だけを取り除いた残り
     return {
-      ...usage,
-      fatigueSec: usage.fatigueSec ?? usage.shortsSec,
+      ...rest,
+      totalSec: usage.totalSec ?? oldShortsSec,
+      bySite: usage.bySite ?? { "youtube-shorts": oldShortsSec },
+      fatigueSec: usage.fatigueSec ?? oldShortsSec,
       lastSeenAt: usage.lastSeenAt ?? now
     };
   };

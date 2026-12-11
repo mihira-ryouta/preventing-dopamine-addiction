@@ -4,7 +4,7 @@
 // ===== 機能4-B：劣化レベルを「劣化ポイント」で表示する =====
 // ゴール：劣化レベルのバーが、content.js と同じ「劣化ポイント（回復込み）」で表示されること。
 //         Shorts から離れてポップアップを開いたままにすると、■ が少しずつ □ に戻っていくこと。
-//         「今日の Shorts 視聴」は今までどおり合計秒数（shortsSec）で表示すること。
+//         「今日の視聴」は全サイトの合計秒数（totalSec）で表示すること（機能5で変更）。
 (async () => {
   const { levels, storageKeys } = globalThis.DOPA_CONFIG;
 
@@ -37,7 +37,7 @@
     const index = DopaUsage.levelIndexFor(fatigue);
     const maxLevel = levels.length - 1;
 
-    document.getElementById("watch-time").textContent = formatTime(usage.shortsSec);
+    document.getElementById("watch-time").textContent = formatTime(usage.totalSec);
 
     // 劣化レベルを ■ と □ で表す。例：index = 2, maxLevel = 3 → "■■□"
     document.getElementById("level-bar").textContent = "■".repeat(index) + "□".repeat(maxLevel - index);

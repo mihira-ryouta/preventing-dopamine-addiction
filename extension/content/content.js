@@ -1,29 +1,25 @@
 // 対象ページに注入されるスクリプト
 // 役割：視聴時間の計測、劣化レベルに応じた CSS filter の適用、一時解除。
 //
-// ===== 機能4-B：共通の計算を shared/usage.js にまとめる =====
-// today / normalize / recover / levelIndexFor は shared/usage.js に移動した。
-// ここでは DopaUsage.〇〇() として呼び出す。動きは 4-A と変わらないこと（リファクタリング）。
+// ===== 機能5-A：TikTok・X・Instagram でも計測して劣化させる =====
+// ゴール：config.js の targets に書いたサイトなら、どこでも視聴秒数が数えられ、劣化すること。
+//         劣化ポイントは全サイト共通（Shorts で疲れたら、TikTok に逃げても同じだけ劣化している）。
+//         サイトごとの秒数も bySite に記録されること。
 //
-// 保存する形（storageKeys.usage のキー）：
-//   {
-//     date: "2026-12-12",
-//     shortsSec: 1234,           // 今日の合計視聴秒数（減らない。ポップアップ用）
-//     fatigueSec: 420.5,         // 劣化ポイント（見ると増え、離れると減る）← 新しく追加
-//     lastSeenAt: 1765500000000  // 最後に数えた時刻（ミリ秒のタイムスタンプ）← 新しく追加
-//   }
+// 保存する形は shared/usage.js の normalize のコメントを参照（機能5で totalSec / bySite に変更）
 (() => {
-  // recoveryRate は shared/usage.js の中で使うようになったので、ここでは取り出さない
   const { targets, levels, unlockMinutes, storageKeys } = globalThis.DOPA_CONFIG;
-
-  // config.js の targets から YouTube Shorts の設定を取り出す
-  const shortsTarget = targets.find((t) => t.id === "youtube-shorts");
 
   // 1秒（ミリ秒で書く）
   const TICK_MS = 1000;
 
-  // 今のページが Shorts かどうか
-  const isShorts = () => new RegExp(shortsTarget.pattern).test(location.href);
+  // ---------- ここから機能5-A ----------
+
+  // 今のページが当てはまる監視対象（targets の要素）を返す。どれにも当てはまらなければ undefined
+  // 例：https://www.tiktok.com/@xxx を開いていれば { id: "tiktok", label: "TikTok", ... }
+  // ヒント：ステップ1で shortsTarget を探したときと同じ配列メソッド。
+  //         ただし条件は「id が〇〇」ではなく「その要素の pattern が今の URL に一致する」（ステップ1の isShorts の中身）
+  const currentTarget = () => targets.find((target) => new RegExp(target.pattern).test(location.href));
 
   // タブが画面に表示されているかどうか
   const isVisible = () => document.visibilityState === "visible";
@@ -129,8 +125,12 @@
 
   // 1秒ごとに呼ばれる関数
   const tick = async () => {
-    if (!isShorts()) {
-      // Shorts 以外のページでは劣化もボタンも消す
+    // 今のページの監視対象（当てはまらなければ undefined）
+    const target = currentTarget();
+
+    // ヒント：監視対象のページでなければ（target が見つからなければ）
+    if (!target) {
+      // 監視対象以外のページでは劣化もボタンも消す
       applyFilter("");
       button.hidden = true;
       return;
@@ -146,18 +146,20 @@
     // 「今」の時刻を1回だけ取っておく（途中で時刻がずれないように）
     const now = Date.now();
 
-    // ---------- ここから機能4-B ----------
-
-    // 離れていた時間ぶん回復させる（計算は DopaUsage.recover に移動した）
+    // 離れていた時間ぶん回復させる
     // recover は { fatigueSec: 回復後の劣化ポイント, recovered: 回復した量 } を返す
-    // ヒント：戻り値のオブジェクトから fatigueSec と recovered を「同じ名前の変数」として取り出したい。
-    //         ファイルの先頭で DOPA_CONFIG から targets などを取り出しているのと同じ書き方（分割代入）
     const { fatigueSec, recovered } = DopaUsage.recover(usage, now);
     usage.fatigueSec = fatigueSec;
 
     // 今見ている 1 秒分を足す
-    usage.shortsSec += 1; // 今日の合計（減らない）
-    usage.fatigueSec += 1; // 劣化ポイント
+    usage.totalSec += 1; // 今日の全サイト合計（減らない）
+    usage.fatigueSec += 1; // 劣化ポイント（全サイト共通）
+
+    // サイトごとの秒数を 1 増やす
+    // bySite は { "youtube-shorts": 1000, "tiktok": 234 } のような形。キーは target.id
+    // ヒント：そのサイトをまだ一度も見ていなければ、bySite[target.id] は undefined。
+    //         undefined + 1 は NaN になってしまうので、「なければ 0」として 1 を足す（?? を使う）
+    usage.bySite[target.id] = (usage.bySite[target.id] ?? 0) + 1;
 
     // 次の tick で「何秒離れていたか」を計算できるよう、今の時刻を記録する
     usage.lastSeenAt = now;
@@ -165,7 +167,6 @@
     await saveUsage(usage);
 
     // 劣化ポイントから今の段階（levels の要素）を選ぶ
-    // ヒント：DopaUsage.levelIndexFor は「番号」を返す。配列から番号で要素を取り出すには？
     const level = levels[DopaUsage.levelIndexFor(usage.fatigueSec)];
 
     if (await isUnlocked()) {
@@ -179,7 +180,8 @@
     }
 
     console.debug(
-      `[Dopa Guard] 今日の合計 ${usage.shortsSec} 秒 / 劣化ポイント ${usage.fatigueSec.toFixed(1)} / 回復 ${recovered.toFixed(1)} / filter: ${level.filter}`
+      // ヒント：今見ているサイトの「表示用の名前」（targets の label）と、そのサイトの今日の秒数を出したい
+      `[Dopa Guard] ${target.label} ${usage.bySite[target.id]} 秒 / 今日の合計 ${usage.totalSec} 秒 / 劣化ポイント ${usage.fatigueSec.toFixed(1)} / 回復 ${recovered.toFixed(1)} / filter: ${level.filter}`
     );
   };
 
