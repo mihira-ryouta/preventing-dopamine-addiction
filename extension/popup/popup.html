@@ -7,7 +7,21 @@
   </head>
   <body>
     <h1>Dopa Guard</h1>
-    <p id="status">準備中…</p>
+
+    <section class="card">
+      <p class="label">今日の Shorts 視聴</p>
+      <!-- popup.js が "12分 34秒" のような文字を入れる -->
+      <p id="watch-time" class="value">--</p>
+    </section>
+
+    <section class="card">
+      <p class="label">劣化レベル</p>
+      <!-- popup.js が "■■□" のような文字を入れる -->
+      <p id="level-bar" class="bar">--</p>
+      <!-- popup.js が "2 / 3" のような文字を入れる -->
+      <p id="level-text" class="sub">--</p>
+    </section>
+
     <script src="../shared/config.js"></script>
     <script src="popup.js"></script>
   </body>
