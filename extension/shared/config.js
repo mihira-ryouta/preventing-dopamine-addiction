@@ -10,7 +10,7 @@ const DOPA_CONFIG = {
     { id: "instagram", label: "Instagram", pattern: "^https://www\\.instagram\\.com/" }
   ],
 
-  // 劣化の段階（連続視聴の秒数 → 適用する CSS filter）
+  // 劣化の段階（劣化ポイント = fatigueSec → 適用する CSS filter）
   // 揺れ・点滅は使わない方針（企画書 3章）
   levels: [
     { afterSec: 0, filter: "none" },
@@ -22,6 +22,10 @@ const DOPA_CONFIG = {
   // 解除の儀式をしたあと、劣化を止めておく時間（分）
   // ※ 解除中も視聴秒数は数え続ける。解除が終わると、その分進んだ段階に戻る
   unlockMinutes: 3,
+
+  // Shorts から離れていた 1 秒あたりに回復する劣化ポイント
+  // 0.5 なら「離れた 2 秒で 1 ポイント回復」= 見た時間の 2 倍休めば元に戻る
+  recoveryRate: 0.5,
 
   // chrome.storage のキー
   storageKeys: {

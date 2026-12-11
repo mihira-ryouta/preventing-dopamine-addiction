@@ -1,13 +1,21 @@
 // 対象ページに注入されるスクリプト
 // 役割：視聴時間の計測、劣化レベルに応じた CSS filter の適用、一時解除。
 //
-// ===== 機能3-B：解除の前に「5秒の深呼吸」を挟む =====
-// ゴール：解除ボタンを押すと、画面全体が暗い幕で覆われ、動画が一時停止し、
-//         5, 4, 3, 2, 1 とカウントダウンすること。
-//         カウントダウンが終わると幕が消え、3-A と同じように一定時間解除されること。
+// ===== 機能4-A：Shorts から離れると少しずつ回復する =====
+// ゴール：劣化は「今日の合計秒数」ではなく「劣化ポイント（fatigueSec）」で決まること。
+//         見ている間は 1 秒ごとに +1、離れていた時間に応じて recoveryRate ずつ減ること。
+//         しばらく離れてから Shorts に戻ると、前より色が戻っていること。
+//
+// 保存する形（storageKeys.usage のキー）：
+//   {
+//     date: "2026-12-12",
+//     shortsSec: 1234,           // 今日の合計視聴秒数（減らない。ポップアップ用）
+//     fatigueSec: 420.5,         // 劣化ポイント（見ると増え、離れると減る）← 新しく追加
+//     lastSeenAt: 1765500000000  // 最後に数えた時刻（ミリ秒のタイムスタンプ）← 新しく追加
+//   }
 (() => {
-  // 機能3で unlockMinutes も使うので取り出しを追加した
-  const { targets, levels, unlockMinutes, storageKeys } = globalThis.DOPA_CONFIG;
+  // 機能4で recoveryRate も使うので取り出しを追加した
+  const { targets, levels, unlockMinutes, recoveryRate, storageKeys } = globalThis.DOPA_CONFIG;
 
   // config.js の targets から YouTube Shorts の設定を取り出す
   const shortsTarget = targets.find((t) => t.id === "youtube-shorts");
@@ -32,9 +40,16 @@
     // 「まだ何も保存されていない」または「保存された日付が今日ではない」なら
     // 今日のデータを 0 から作り直す
     if (!usage || usage.date !== today()) {
-      return { date: today(), shortsSec: 0 };
+      return { date: today(), shortsSec: 0, fatigueSec: 0, lastSeenAt: Date.now() };
     }
-    return usage;
+
+    // 機能4より前に保存されたデータには fatigueSec / lastSeenAt がないので補う（完成済み）
+    // ※ ... はスプレッド構文：usage の中身を全部コピーしてから、後ろの項目で上書き・追加する
+    return {
+      ...usage,
+      fatigueSec: usage.fatigueSec ?? usage.shortsSec,
+      lastSeenAt: usage.lastSeenAt ?? Date.now()
+    };
   };
 
   // 視聴データを storage に保存する
@@ -64,16 +79,12 @@
 
   // 「今から UNLOCK_MS 後まで」を解除期間として保存する
   const unlock = async () => {
-    // ヒント：今の時刻（1970年からのミリ秒）を返す関数は Date.now()。
-    //         「今」に解除時間を足したものが「解除が終わる時刻」
     const until = Date.now() + UNLOCK_MS;
     await chrome.storage.local.set({ [storageKeys.unlockUntil]: until });
     console.debug(`[Dopa Guard] ${unlockMinutes} 分間 解除します`);
   };
 
   // 今が解除期間中かどうか
-  // ヒント：「解除が終わる時刻」が「今」よりも未来なら解除中。
-  //         loadUnlockUntil は async なので、await してから比べる（カッコの位置に注意）
   const isUnlocked = async () => (await loadUnlockUntil()) > Date.now();
 
   // 画面右下に出す「解除」ボタンを作る（見た目は content.css の #dopa-guard-unlock）
@@ -91,9 +102,6 @@
   let isBreathing = false;
 
   // 指定したミリ秒だけ待つ関数。await sleep(1000) のように使う
-  // ヒント：Promise は resolve を呼んだ時点で「完了」になる。
-  //         「ms ミリ秒後に resolve を呼ぶ」ようにタイマーをセットすればよい。
-  //         setInterval の「1回だけ版」のタイマー関数は？
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   // 深呼吸画面（暗い幕）を作る（見た目は content.css の #dopa-guard-overlay）（完成済み）
@@ -108,8 +116,6 @@
   overlay.append(message, count);
 
   // ページ内の動画をすべて一時停止する
-  // ヒント：ページ内の <video> 要素を「全部」取ってくるメソッドは document.querySelectorAll。
-  //         取れたものを forEach で1つずつ取り出し、動画を止めるメソッドを呼ぶ
   const pauseVideos = () => {
     document.querySelectorAll("video").forEach((v) => v.pause());
   };
@@ -122,10 +128,8 @@
     button.hidden = true;
     overlay.hidden = false;
 
-    // ヒント：i を BREATH_SEC（5）から 1 まで、1 ずつ減らしながらくり返す for 文
     for (let i = BREATH_SEC; i >= 1; i--) {
       count.textContent = i;
-      // ヒント：上で作った関数で 1 秒待つ（待ち終わるまで次に進まないように）
       await sleep(1000);
     }
 
@@ -133,7 +137,6 @@
   };
 
   button.addEventListener("click", async () => {
-    // ヒント：深呼吸が「終わってから」解除したい。breathe も async なので…
     await breathe();
     await unlock();
     // isBreathing を戻すのは、解除の保存が終わった「後」。
@@ -155,31 +158,54 @@
     if (!isVisible()) return;
 
     // 深呼吸中は何もしない（秒数も数えず、劣化もかけ直さない）
-    // ヒント：上で作った「深呼吸中かどうか」の目印を使った早期リターン
     if (isBreathing) return;
 
     // 解除中も秒数は数え続ける（解除が終わったら、進んだ段階に戻るようにするため）
     const usage = await loadUsage();
-    usage.shortsSec += 1;
+
+    // ---------- ここから機能4-A ----------
+
+    // 「今」の時刻を1回だけ取っておく（途中で時刻がずれないように）
+    const now = Date.now();
+
+    // 前回数えてから、何秒「離れていた」か
+    // 見続けているときも tick と tick の間は約1秒空くので、その 1 秒は「離れていた」に含めない
+    // ヒント：now - usage.lastSeenAt はミリ秒。秒にするには？ そこから 1 を引く。
+    //         タイマーのずれでマイナスになることがあるので、Math.max(0, ...) で 0 未満にならないようにする
+    const awaySec = Math.max(0, (now - usage.lastSeenAt) / 1000 - 1);
+
+    // 離れていた時間に応じて回復する劣化ポイント
+    // ヒント：離れていた秒数 × 1秒あたりの回復量（config.js の recoveryRate）
+    const recovered = awaySec * DOPA_CONFIG.recoveryRate;
+
+    // 劣化ポイントを回復させる
+    // ヒント：今の劣化ポイントから recovered を引く。ただし 0 より小さくはならないように（①と同じ考え方）
+    usage.fatigueSec = Math.max(0, usage.fatigueSec - recovered);
+
+    // 今見ている 1 秒分を足す（完成済み）
+    usage.shortsSec += 1; // 今日の合計（減らない）
+    usage.fatigueSec += 1; // 劣化ポイント
+
+    // ヒント：次の tick で「何秒離れていたか」を計算できるよう、今の時刻を記録する
+    usage.lastSeenAt = now;
+
     await saveUsage(usage);
 
-    const level = levelFor(usage.shortsSec);
+    // ヒント：劣化の段階は、合計秒数ではなく「劣化ポイント」で決める
+    const level = levelFor(usage.fatigueSec);
 
-    // ヒント：上で作った「解除中かどうか」を調べる関数を使う（async なので注意）
     if (await isUnlocked()) {
       // 解除中：劣化させず、ボタンも出さない
       applyFilter("");
       button.hidden = true;
     } else {
       applyFilter(level.filter);
-      // ヒント：まだ劣化していない段階（levels の先頭 = afterSec が 0 の段階）では
-      //         ボタンを隠し、劣化しているときだけ出したい。
-      //         hidden に入れるのは true / false。どんな条件式なら true になる？
+      // 劣化しているときだけボタンを出す
       button.hidden = level.afterSec === 0;
     }
 
     console.debug(
-      `[Dopa Guard] 今日の Shorts 視聴 ${usage.shortsSec} 秒 / filter: ${level.filter}`
+      `[Dopa Guard] 今日の合計 ${usage.shortsSec} 秒 / 劣化ポイント ${usage.fatigueSec.toFixed(1)} / 回復 ${recovered.toFixed(1)} / filter: ${level.filter}`
     );
   };
 
