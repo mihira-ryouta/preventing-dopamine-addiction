@@ -1,10 +1,9 @@
 // 対象ページに注入されるスクリプト
 // 役割：視聴時間の計測、劣化レベルに応じた CSS filter の適用、一時解除。
 //
-// ===== 機能4-A：Shorts から離れると少しずつ回復する =====
-// ゴール：劣化は「今日の合計秒数」ではなく「劣化ポイント（fatigueSec）」で決まること。
-//         見ている間は 1 秒ごとに +1、離れていた時間に応じて recoveryRate ずつ減ること。
-//         しばらく離れてから Shorts に戻ると、前より色が戻っていること。
+// ===== 機能4-B：共通の計算を shared/usage.js にまとめる =====
+// today / normalize / recover / levelIndexFor は shared/usage.js に移動した。
+// ここでは DopaUsage.〇〇() として呼び出す。動きは 4-A と変わらないこと（リファクタリング）。
 //
 // 保存する形（storageKeys.usage のキー）：
 //   {
@@ -14,8 +13,8 @@
 //     lastSeenAt: 1765500000000  // 最後に数えた時刻（ミリ秒のタイムスタンプ）← 新しく追加
 //   }
 (() => {
-  // 機能4で recoveryRate も使うので取り出しを追加した
-  const { targets, levels, unlockMinutes, recoveryRate, storageKeys } = globalThis.DOPA_CONFIG;
+  // recoveryRate は shared/usage.js の中で使うようになったので、ここでは取り出さない
+  const { targets, levels, unlockMinutes, storageKeys } = globalThis.DOPA_CONFIG;
 
   // config.js の targets から YouTube Shorts の設定を取り出す
   const shortsTarget = targets.find((t) => t.id === "youtube-shorts");
@@ -29,36 +28,17 @@
   // タブが画面に表示されているかどうか
   const isVisible = () => document.visibilityState === "visible";
 
-  // 今日の日付を "YYYY-MM-DD" 形式で返す
-  const today = () => new Date().toLocaleDateString("sv-SE");
-
   // storage から今日の視聴データを読み出す
+  // 「今日のデータでなければ作り直す」「古い形を補う」処理は DopaUsage.normalize に移動した
   const loadUsage = async () => {
     const data = await chrome.storage.local.get(storageKeys.usage);
-    const usage = data[storageKeys.usage];
-
-    // 「まだ何も保存されていない」または「保存された日付が今日ではない」なら
-    // 今日のデータを 0 から作り直す
-    if (!usage || usage.date !== today()) {
-      return { date: today(), shortsSec: 0, fatigueSec: 0, lastSeenAt: Date.now() };
-    }
-
-    // 機能4より前に保存されたデータには fatigueSec / lastSeenAt がないので補う（完成済み）
-    // ※ ... はスプレッド構文：usage の中身を全部コピーしてから、後ろの項目で上書き・追加する
-    return {
-      ...usage,
-      fatigueSec: usage.fatigueSec ?? usage.shortsSec,
-      lastSeenAt: usage.lastSeenAt ?? Date.now()
-    };
+    return DopaUsage.normalize(data[storageKeys.usage], Date.now());
   };
 
   // 視聴データを storage に保存する
   const saveUsage = async (usage) => {
     await chrome.storage.local.set({ [storageKeys.usage]: usage });
   };
-
-  // 視聴秒数から、今の劣化段階（levels の要素）を選ぶ
-  const levelFor = (sec) => levels.filter((level) => level.afterSec <= sec).at(-1);
 
   // 画面全体に CSS filter をかける
   const applyFilter = (filter) => {
@@ -163,36 +143,30 @@
     // 解除中も秒数は数え続ける（解除が終わったら、進んだ段階に戻るようにするため）
     const usage = await loadUsage();
 
-    // ---------- ここから機能4-A ----------
-
     // 「今」の時刻を1回だけ取っておく（途中で時刻がずれないように）
     const now = Date.now();
 
-    // 前回数えてから、何秒「離れていた」か
-    // 見続けているときも tick と tick の間は約1秒空くので、その 1 秒は「離れていた」に含めない
-    // ヒント：now - usage.lastSeenAt はミリ秒。秒にするには？ そこから 1 を引く。
-    //         タイマーのずれでマイナスになることがあるので、Math.max(0, ...) で 0 未満にならないようにする
-    const awaySec = Math.max(0, (now - usage.lastSeenAt) / 1000 - 1);
+    // ---------- ここから機能4-B ----------
 
-    // 離れていた時間に応じて回復する劣化ポイント
-    // ヒント：離れていた秒数 × 1秒あたりの回復量（config.js の recoveryRate）
-    const recovered = awaySec * DOPA_CONFIG.recoveryRate;
+    // 離れていた時間ぶん回復させる（計算は DopaUsage.recover に移動した）
+    // recover は { fatigueSec: 回復後の劣化ポイント, recovered: 回復した量 } を返す
+    // ヒント：戻り値のオブジェクトから fatigueSec と recovered を「同じ名前の変数」として取り出したい。
+    //         ファイルの先頭で DOPA_CONFIG から targets などを取り出しているのと同じ書き方（分割代入）
+    const { fatigueSec, recovered } = DopaUsage.recover(usage, now);
+    usage.fatigueSec = fatigueSec;
 
-    // 劣化ポイントを回復させる
-    // ヒント：今の劣化ポイントから recovered を引く。ただし 0 より小さくはならないように（①と同じ考え方）
-    usage.fatigueSec = Math.max(0, usage.fatigueSec - recovered);
-
-    // 今見ている 1 秒分を足す（完成済み）
+    // 今見ている 1 秒分を足す
     usage.shortsSec += 1; // 今日の合計（減らない）
     usage.fatigueSec += 1; // 劣化ポイント
 
-    // ヒント：次の tick で「何秒離れていたか」を計算できるよう、今の時刻を記録する
+    // 次の tick で「何秒離れていたか」を計算できるよう、今の時刻を記録する
     usage.lastSeenAt = now;
 
     await saveUsage(usage);
 
-    // ヒント：劣化の段階は、合計秒数ではなく「劣化ポイント」で決める
-    const level = levelFor(usage.fatigueSec);
+    // 劣化ポイントから今の段階（levels の要素）を選ぶ
+    // ヒント：DopaUsage.levelIndexFor は「番号」を返す。配列から番号で要素を取り出すには？
+    const level = levels[DopaUsage.levelIndexFor(usage.fatigueSec)];
 
     if (await isUnlocked()) {
       // 解除中：劣化させず、ボタンも出さない
