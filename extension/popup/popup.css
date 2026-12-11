@@ -46,3 +46,30 @@ h1 {
   font-size: 12px;
   color: #777;
 }
+
+/* ===== サイト別の一覧（機能5-B） ===== */
+.site-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-size: 13px;
+}
+
+.site-list label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.site-time {
+  color: #777;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,14 +1,13 @@
 // ポップアップ
-// 役割：今日の視聴時間・劣化レベルの表示。
+// 役割：今日の視聴時間・劣化レベル・サイト別の内訳の表示、監視するサイトの ON/OFF。
 //
-// ===== 機能4-B：劣化レベルを「劣化ポイント」で表示する =====
-// ゴール：劣化レベルのバーが、content.js と同じ「劣化ポイント（回復込み）」で表示されること。
-//         Shorts から離れてポップアップを開いたままにすると、■ が少しずつ □ に戻っていくこと。
-//         「今日の Shorts 視聴」は今までどおり合計秒数（shortsSec）で表示すること。
+// ===== 機能5-B：サイト別の内訳と、監視するサイトの ON/OFF =====
+// ゴール：ポップアップに targets のサイトが一覧で並び、それぞれ今日の視聴時間が出ること。
+//         チェックを外したサイトは監視されなくなること（そのサイトでは数えず、劣化もしない）。
+//         ポップアップを閉じて開き直しても、チェックの状態が残っていること。
 (async () => {
-  const { levels, storageKeys } = globalThis.DOPA_CONFIG;
-
-  // today と levelIndexFor は shared/usage.js（DopaUsage）に移動した
+  // 機能5-B で targets も使うので取り出しを追加した
+  const { targets, levels, storageKeys } = globalThis.DOPA_CONFIG;
 
   // 秒数を "12分 34秒" の形の文字列にする
   // 例：754 秒 → 12分 34秒
@@ -17,6 +16,61 @@
     const s = sec % 60;
     return `${min}分 ${s}秒`;
   };
+
+  // ---------- ここから機能5-B：設定の読み書き ----------
+
+  // 設定を読み出す（保存がなければ「全部監視する」）（完成済み）
+  const settingsData = await chrome.storage.local.get(storageKeys.settings);
+  const settings = DopaUsage.normalizeSettings(settingsData[storageKeys.settings]);
+
+  // 設定を保存する（完成済み）
+  const saveSettings = async () => {
+    await chrome.storage.local.set({ [storageKeys.settings]: settings });
+  };
+
+  // ---------- サイト別の一覧を作る（ポップアップを開いたときに1回だけ） ----------
+  // ※ 1秒ごとに作り直すと、クリックの途中でチェックボックスが入れ替わってしまうので、
+  //    一覧は1回だけ作り、時間の文字だけを render で書き換える
+  const siteList = document.getElementById("site-list");
+
+  targets.forEach((target) => {
+    // <li><label><input type="checkbox"> YouTube Shorts</label><span>12分 34秒</span></li> を作る
+    const li = document.createElement("li");
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+
+    // 監視中のサイトならチェックを入れておく
+    // ヒント：「監視しないサイトの一覧（settings.disabledSiteIds）」に target.id が「含まれていない」なら監視中。
+    //         配列に値が含まれているかを true / false で返すメソッドは？
+    checkbox.checked = settings.disabledSiteIds.indexOf(target.id) === -1;
+
+    // チェックが切り替わったら、設定を書き換えて保存する
+    checkbox.addEventListener("change", async () => {
+      if (checkbox.checked) {
+        // チェックを入れた = 監視する → 一覧から target.id を「取り除く」
+        // ヒント：条件に合うものだけを残した新しい配列を作るメソッド。「target.id ではないもの」を残す
+        settings.disabledSiteIds = settings.disabledSiteIds.filter((id) => id !== target.id);
+      } else {
+        // チェックを外した = 監視しない → 一覧に target.id を「追加する」
+        // ヒント：元の配列の中身を全部広げて（スプレッド構文 ...）、最後に target.id を足した新しい配列
+        settings.disabledSiteIds = [...settings.disabledSiteIds, target.id];
+      }
+      await saveSettings();
+    });
+
+    label.append(checkbox, target.label);
+
+    // 時間を表示する場所。render から見つけられるよう id を付けておく（例：time-tiktok）
+    const time = document.createElement("span");
+    time.className = "site-time";
+    time.id = `time-${target.id}`;
+
+    li.append(label, time);
+    siteList.append(li);
+  });
+
+  // ---------- 表示の更新 ----------
 
   // 最後に storage から受け取った視聴データ（1秒ごとの再表示で使う）
   let latestUsage;
@@ -28,21 +82,25 @@
     // 保存がない・今日でない・古い形のデータを整える
     const usage = DopaUsage.normalize(rawUsage, now);
 
-    // 劣化レベルは「今この瞬間の」劣化ポイントで決める。
-    // Shorts から離れている間は storage が更新されないので、保存された値のままだと古い。
-    // ヒント：content.js と同じく DopaUsage.recover を使う。
-    //         戻り値のオブジェクトのうち、欲しいのは fatigueSec だけ（プロパティを1つ取り出す）
+    // 劣化レベルは「今この瞬間の」劣化ポイント（回復込み）で決める
     const fatigue = DopaUsage.recover(usage, now).fatigueSec;
 
     const index = DopaUsage.levelIndexFor(fatigue);
     const maxLevel = levels.length - 1;
 
-    document.getElementById("watch-time").textContent = formatTime(usage.shortsSec);
+    document.getElementById("watch-time").textContent = formatTime(usage.totalSec);
 
     // 劣化レベルを ■ と □ で表す。例：index = 2, maxLevel = 3 → "■■□"
     document.getElementById("level-bar").textContent = "■".repeat(index) + "□".repeat(maxLevel - index);
 
     document.getElementById("level-text").textContent = `${index} / ${maxLevel}`;
+
+    // サイトごとの今日の時間を書き換える
+    targets.forEach((target) => {
+      // ヒント：usage.bySite からそのサイトの秒数を取り出す。まだ一度も見ていないサイトは undefined なので 0 にする
+      const sec = usage.bySite[target.id] ?? 0;
+      document.getElementById(`time-${target.id}`).textContent = formatTime(sec);
+    });
   };
 
   // ポップアップを開いたときに、1回表示する
@@ -58,9 +116,6 @@
     }
   });
 
-  // Shorts から離れている間は storage が変わらないので、onChanged だけでは回復が表示されない。
-  // そこで 1 秒ごとに、最後に受け取ったデータで表示し直す（回復の計算は render の中でやっている）
-  // ヒント：ステップ1の content.js と同じタイマー関数。
-  //         ただし render には引数（latestUsage）を渡したいので、関数そのものではなくアロー関数で包む
+  // 離れている間の回復も表示されるよう、1 秒ごとに表示し直す
   setInterval(() => render(latestUsage), 1000);
 })();
