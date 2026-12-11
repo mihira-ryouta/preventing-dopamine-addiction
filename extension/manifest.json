@@ -21,7 +21,7 @@
         "https://x.com/*",
         "https://www.instagram.com/*"
       ],
-      "js": ["shared/config.js", "content/content.js"],
+      "js": ["shared/config.js", "shared/usage.js", "content/content.js"],
       "css": ["content/content.css"],
       "run_at": "document_idle"
     }
