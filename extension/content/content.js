@@ -1,11 +1,10 @@
 // 対象ページに注入されるスクリプト
 // 役割：視聴時間の計測、劣化レベルに応じた CSS filter の適用、一時解除。
 //
-// ===== 機能3-A：ボタンで一時的に劣化を解除する =====
-// ゴール：劣化が始まると画面右下に「解除」ボタンが出ること。
-//         押すと config.js の unlockMinutes 分だけ劣化が止まり、ボタンが消えること。
-//         時間が過ぎると、その間に進んだ段階で劣化が戻ってくること。
-// ※ 次の 3-B で、ボタンを押したときに「5秒の深呼吸」を挟むようにする
+// ===== 機能3-B：解除の前に「5秒の深呼吸」を挟む =====
+// ゴール：解除ボタンを押すと、画面全体が暗い幕で覆われ、動画が一時停止し、
+//         5, 4, 3, 2, 1 とカウントダウンすること。
+//         カウントダウンが終わると幕が消え、3-A と同じように一定時間解除されること。
 (() => {
   // 機能3で unlockMinutes も使うので取り出しを追加した
   const { targets, levels, unlockMinutes, storageKeys } = globalThis.DOPA_CONFIG;
@@ -83,14 +82,67 @@
   button.textContent = "😮‍💨 深呼吸して元に戻す";
   button.hidden = true; // 最初は隠しておく
 
-  // ヒント：ボタンがクリックされたら unlock を呼ぶ。
-  //         要素にイベントの処理を登録するメソッドと、イベントの名前は？
+  // ---------- ここから機能3-B ----------
+
+  // 深呼吸する秒数
+  const BREATH_SEC = 5;
+
+  // 深呼吸中かどうか（深呼吸中は tick が劣化をかけ直さないようにするための目印）
+  let isBreathing = false;
+
+  // 指定したミリ秒だけ待つ関数。await sleep(1000) のように使う
+  // ヒント：Promise は resolve を呼んだ時点で「完了」になる。
+  //         「ms ミリ秒後に resolve を呼ぶ」ようにタイマーをセットすればよい。
+  //         setInterval の「1回だけ版」のタイマー関数は？
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // 深呼吸画面（暗い幕）を作る（見た目は content.css の #dopa-guard-overlay）（完成済み）
+  const overlay = document.createElement("div");
+  overlay.id = "dopa-guard-overlay";
+  overlay.hidden = true;
+  const message = document.createElement("p");
+  message.className = "message";
+  message.textContent = "ゆっくり深呼吸…";
+  const count = document.createElement("p");
+  count.className = "count";
+  overlay.append(message, count);
+
+  // ページ内の動画をすべて一時停止する
+  // ヒント：ページ内の <video> 要素を「全部」取ってくるメソッドは document.querySelectorAll。
+  //         取れたものを forEach で1つずつ取り出し、動画を止めるメソッドを呼ぶ
+  const pauseVideos = () => {
+    document.querySelectorAll("video").forEach((v) => v.pause());
+  };
+
+  // 深呼吸画面を出して、BREATH_SEC 秒カウントダウンする
+  const breathe = async () => {
+    isBreathing = true;
+    pauseVideos();
+    applyFilter(""); // 幕の文字がぼやけないよう、劣化を外しておく
+    button.hidden = true;
+    overlay.hidden = false;
+
+    // ヒント：i を BREATH_SEC（5）から 1 まで、1 ずつ減らしながらくり返す for 文
+    for (let i = BREATH_SEC; i >= 1; i--) {
+      count.textContent = i;
+      // ヒント：上で作った関数で 1 秒待つ（待ち終わるまで次に進まないように）
+      await sleep(1000);
+    }
+
+    overlay.hidden = true;
+  };
+
   button.addEventListener("click", async () => {
+    // ヒント：深呼吸が「終わってから」解除したい。breathe も async なので…
+    await breathe();
     await unlock();
+    // isBreathing を戻すのは、解除の保存が終わった「後」。
+    // 先に戻すと、保存が終わるまでの一瞬に tick が劣化をかけ直してしまうため
+    isBreathing = false;
   });
 
-  // ページにボタンを追加する
-  document.body.append(button);
+  // ページにボタンと深呼吸画面を追加する
+  document.body.append(button, overlay);
 
   // 1秒ごとに呼ばれる関数
   const tick = async () => {
@@ -101,6 +153,10 @@
       return;
     }
     if (!isVisible()) return;
+
+    // 深呼吸中は何もしない（秒数も数えず、劣化もかけ直さない）
+    // ヒント：上で作った「深呼吸中かどうか」の目印を使った早期リターン
+    if (isBreathing) return;
 
     // 解除中も秒数は数え続ける（解除が終わったら、進んだ段階に戻るようにするため）
     const usage = await loadUsage();
